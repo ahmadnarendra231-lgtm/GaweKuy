@@ -25,6 +25,7 @@ Data lokal tersimpan di `.data/dev.db` (SQLite). Tidak perlu akun cloud, tidak p
 - Status fase otomatis mengikuti to-do (semua selesai = Selesai)
 - Catatan per fase
 - Kunci fase berurutan, bisa dimatikan per project (default aktif)
+- Editor template per jenis aplikasi di `/templates`: tambah/edit/hapus/urutkan to-do default, reset ke default
 - Hapus project
 
 ## Perintah

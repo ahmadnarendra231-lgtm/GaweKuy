@@ -19,7 +19,8 @@
 - M2 template default: **selesai** (4 jenis aplikasi).
 - M3 dashboard + buat project: **selesai**.
 - M4 pipeline + checklist F1–F6: **selesai**.
-- M5 catatan fase, kunci fase, prioritas: **selesai**. Editor template (F11) **belum**.
+- M5 catatan fase, kunci fase, prioritas: **selesai**. Editor template (F11): **selesai** (`/templates`, tabel `templates`).
+- QA P0: **lulus** — tidak ada bug produk pada skenario F1–F7 (auth, 6 fase, kunci fase, checklist, progres, catatan, hapus project, tampilan 375px).
 - M6 deploy: migrasi + RLS ada; **driver Supabase belum di-wire**, belum deploy.
 
 ## Berikutnya (urutan)
