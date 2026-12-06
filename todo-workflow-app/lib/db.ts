@@ -46,9 +46,19 @@ CREATE TABLE IF NOT EXISTS tasks (
   groupName TEXT
 );
 
+CREATE TABLE IF NOT EXISTS templates (
+  id TEXT PRIMARY KEY,
+  appType TEXT NOT NULL,
+  phaseName TEXT NOT NULL,
+  tasks TEXT NOT NULL,
+  updatedAt TEXT NOT NULL,
+  UNIQUE(appType, phaseName)
+);
+
 CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(userId);
 CREATE INDEX IF NOT EXISTS idx_phases_project ON phases(projectId);
 CREATE INDEX IF NOT EXISTS idx_tasks_phase ON tasks(phaseId);
+CREATE INDEX IF NOT EXISTS idx_templates_app_type ON templates(appType);
 `
 
 type Global = typeof globalThis & { __dfwDb?: Database.Database }

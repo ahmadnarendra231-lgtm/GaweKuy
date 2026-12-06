@@ -11,17 +11,23 @@ import {
 } from "@/lib/auth"
 import {
   addTask,
+  addTemplateTask,
   createProject,
   deleteProject,
   deleteTask,
+  deleteTemplateTask,
   moveTask,
+  moveTemplateTask,
+  resetTemplateForAppType,
   setPhaseLock,
   setPhaseNotes,
   toggleTask,
   updateProject,
   updateTask,
+  updateTemplateTask,
 } from "@/lib/data"
-import type { AppType, Priority } from "@/lib/types"
+import { PHASE_NAMES, type PhaseName } from "@/lib/templates"
+import { APP_TYPES, type AppType, type Priority } from "@/lib/types"
 
 function fail(path: string, message: string): never {
   redirect(`${path}?error=${encodeURIComponent(message)}`)
@@ -162,4 +168,61 @@ export async function savePhaseNotesAction(formData: FormData): Promise<void> {
   const projectId = String(formData.get("projectId") ?? "")
   setPhaseNotes(user.id, String(formData.get("phaseId") ?? ""), String(formData.get("notes") ?? ""))
   revalidatePath(`/projects/${projectId}`)
+}
+
+function parseAppType(raw: FormDataEntryValue | null): AppType {
+  const val = String(raw ?? "")
+  return APP_TYPES.some((t) => t.value === val) ? (val as AppType) : "web_app"
+}
+
+function parsePhaseName(raw: FormDataEntryValue | null): PhaseName | null {
+  const val = String(raw ?? "")
+  return (PHASE_NAMES as readonly string[]).includes(val) ? (val as PhaseName) : null
+}
+
+// Templates are global to the app's single-user scope in local mode, so a session guard via requireUser() is sufficient.
+export async function addTemplateTaskAction(formData: FormData): Promise<void> {
+  await requireUser()
+  const appType = parseAppType(formData.get("appType"))
+  const phaseName = parsePhaseName(formData.get("phaseName"))
+  const title = String(formData.get("title") ?? "").trim()
+  if (phaseName && title) addTemplateTask(appType, phaseName, title)
+  revalidatePath("/templates")
+}
+
+export async function updateTemplateTaskAction(formData: FormData): Promise<void> {
+  await requireUser()
+  const appType = parseAppType(formData.get("appType"))
+  const phaseName = parsePhaseName(formData.get("phaseName"))
+  const index = Number(formData.get("index"))
+  const title = String(formData.get("title") ?? "").trim()
+  if (phaseName && Number.isInteger(index) && title) updateTemplateTask(appType, phaseName, index, title)
+  revalidatePath("/templates")
+}
+
+export async function deleteTemplateTaskAction(formData: FormData): Promise<void> {
+  await requireUser()
+  const appType = parseAppType(formData.get("appType"))
+  const phaseName = parsePhaseName(formData.get("phaseName"))
+  const index = Number(formData.get("index"))
+  if (phaseName && Number.isInteger(index)) deleteTemplateTask(appType, phaseName, index)
+  revalidatePath("/templates")
+}
+
+export async function moveTemplateTaskAction(formData: FormData): Promise<void> {
+  await requireUser()
+  const appType = parseAppType(formData.get("appType"))
+  const phaseName = parsePhaseName(formData.get("phaseName"))
+  const index = Number(formData.get("index"))
+  const direction = String(formData.get("direction") ?? "up") === "down" ? "down" : "up"
+  if (phaseName && Number.isInteger(index)) moveTemplateTask(appType, phaseName, index, direction)
+  revalidatePath("/templates")
+}
+
+export async function resetTemplateAction(formData: FormData): Promise<void> {
+  await requireUser()
+  const appType = parseAppType(formData.get("appType"))
+  resetTemplateForAppType(appType)
+  revalidatePath("/templates")
+  redirect(`/templates?appType=${appType}`)
 }

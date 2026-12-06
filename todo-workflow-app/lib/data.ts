@@ -1,15 +1,16 @@
 import crypto from "node:crypto"
 import { getDb } from "./db"
-import { PHASE_NAMES, templateFor } from "./templates"
-import type {
-  AppType,
-  PhaseDetail,
-  PhaseStatus,
-  Priority,
-  Project,
-  ProjectDetail,
-  ProjectSummary,
-  Task,
+import { PHASE_NAMES, TEMPLATES, templateFor, type PhaseName, type Template, type TemplateTask } from "./templates"
+import {
+  APP_TYPES,
+  type AppType,
+  type PhaseDetail,
+  type PhaseStatus,
+  type Priority,
+  type Project,
+  type ProjectDetail,
+  type ProjectSummary,
+  type Task,
 } from "./types"
 
 interface ProjectRow {
@@ -142,7 +143,7 @@ export interface NewProjectInput {
 export function createProject(userId: string, input: NewProjectInput): string {
   const db = getDb()
   const projectId = crypto.randomUUID()
-  const template = templateFor(input.appType)
+  const template = getTemplateForAppType(input.appType)
   const now = new Date().toISOString()
 
   const insertProject = db.prepare(
@@ -375,4 +376,140 @@ export function updateProject(
   if (sets.length === 0) return
   values.push(projectId)
   db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...values)
+}
+
+function parseTemplateTasks(raw: string, fallback: TemplateTask[]): TemplateTask[] {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return fallback
+    return parsed
+      .filter((item): item is { title: unknown; group?: unknown } => typeof item === "object" && item !== null)
+      .map((item) => {
+        const title = typeof item.title === "string" ? item.title.trim() : ""
+        const group = typeof item.group === "string" && item.group.trim() ? item.group.trim() : undefined
+        return group ? { title, group } : { title }
+      })
+      .filter((item) => item.title.length > 0)
+  } catch {
+    return fallback
+  }
+}
+
+/** Seed default templates into SQLite on first use without overwriting edited rows. */
+export function ensureTemplatesSeeded(): void {
+  const db = getDb()
+  const expectedCount = APP_TYPES.length * PHASE_NAMES.length
+  const row = db.prepare("SELECT COUNT(*) AS count FROM templates").get() as { count: number }
+  if (row.count >= expectedCount) return
+
+  const now = new Date().toISOString()
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO templates (id, appType, phaseName, tasks, updatedAt)
+     VALUES (?, ?, ?, ?, ?)`
+  )
+
+  db.transaction(() => {
+    for (const { value: appType } of APP_TYPES) {
+      const defaults = TEMPLATES[appType]
+      for (const phaseName of PHASE_NAMES) {
+        insert.run(crypto.randomUUID(), appType, phaseName, JSON.stringify(defaults[phaseName]), now)
+      }
+    }
+  })()
+}
+
+// Templates are global to the app's single-user scope in local mode, so callers guard by session (requireUser).
+export function getTemplateForAppType(appType: AppType): Template {
+  ensureTemplatesSeeded()
+  const db = getDb()
+  const fallback = templateFor(appType)
+  const rows = db
+    .prepare("SELECT phaseName, tasks FROM templates WHERE appType = ?")
+    .all(appType) as { phaseName: string; tasks: string }[]
+
+  const byPhase = new Map(rows.map((r) => [r.phaseName, r.tasks]))
+  const result = {} as Template
+  for (const phaseName of PHASE_NAMES) {
+    const raw = byPhase.get(phaseName)
+    result[phaseName] = raw !== undefined ? parseTemplateTasks(raw, fallback[phaseName]) : [...fallback[phaseName]]
+  }
+  return result
+}
+
+function getPhaseTemplateTasks(appType: AppType, phaseName: PhaseName): TemplateTask[] {
+  ensureTemplatesSeeded()
+  const db = getDb()
+  const row = db
+    .prepare("SELECT tasks FROM templates WHERE appType = ? AND phaseName = ?")
+    .get(appType, phaseName) as { tasks: string } | undefined
+  const fallback = templateFor(appType)[phaseName]
+  return row ? parseTemplateTasks(row.tasks, fallback) : [...fallback]
+}
+
+function savePhaseTemplateTasks(appType: AppType, phaseName: PhaseName, tasks: TemplateTask[]): void {
+  const db = getDb()
+  const now = new Date().toISOString()
+  db.prepare(
+    `INSERT INTO templates (id, appType, phaseName, tasks, updatedAt)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(appType, phaseName) DO UPDATE SET
+       tasks = excluded.tasks,
+       updatedAt = excluded.updatedAt`
+  ).run(crypto.randomUUID(), appType, phaseName, JSON.stringify(tasks), now)
+}
+
+export function addTemplateTask(appType: AppType, phaseName: PhaseName, title: string): void {
+  const clean = title.trim()
+  if (!clean) return
+  const tasks = getPhaseTemplateTasks(appType, phaseName)
+  tasks.push({ title: clean })
+  savePhaseTemplateTasks(appType, phaseName, tasks)
+}
+
+export function updateTemplateTask(appType: AppType, phaseName: PhaseName, index: number, title: string): void {
+  const clean = title.trim()
+  if (!clean) return
+  const tasks = getPhaseTemplateTasks(appType, phaseName)
+  if (index < 0 || index >= tasks.length) return
+  const existing = tasks[index]
+  tasks[index] = existing.group ? { title: clean, group: existing.group } : { title: clean }
+  savePhaseTemplateTasks(appType, phaseName, tasks)
+}
+
+export function deleteTemplateTask(appType: AppType, phaseName: PhaseName, index: number): void {
+  const tasks = getPhaseTemplateTasks(appType, phaseName)
+  if (index < 0 || index >= tasks.length) return
+  tasks.splice(index, 1)
+  savePhaseTemplateTasks(appType, phaseName, tasks)
+}
+
+export function moveTemplateTask(
+  appType: AppType,
+  phaseName: PhaseName,
+  index: number,
+  direction: "up" | "down"
+): void {
+  const tasks = getPhaseTemplateTasks(appType, phaseName)
+  const target = direction === "up" ? index - 1 : index + 1
+  if (index < 0 || index >= tasks.length || target < 0 || target >= tasks.length) return
+  ;[tasks[index], tasks[target]] = [tasks[target], tasks[index]]
+  savePhaseTemplateTasks(appType, phaseName, tasks)
+}
+
+export function resetTemplateForAppType(appType: AppType): void {
+  const db = getDb()
+  const defaults = templateFor(appType)
+  const now = new Date().toISOString()
+  const upsert = db.prepare(
+    `INSERT INTO templates (id, appType, phaseName, tasks, updatedAt)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(appType, phaseName) DO UPDATE SET
+       tasks = excluded.tasks,
+       updatedAt = excluded.updatedAt`
+  )
+  db.transaction(() => {
+    for (const phaseName of PHASE_NAMES) {
+      upsert.run(crypto.randomUUID(), appType, phaseName, JSON.stringify(defaults[phaseName]), now)
+    }
+  })()
 }

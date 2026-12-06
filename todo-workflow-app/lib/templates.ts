@@ -14,12 +14,14 @@ export const PHASE_NAMES = [
   "Deploy",
 ] as const
 
+export type PhaseName = (typeof PHASE_NAMES)[number]
+
 export interface TemplateTask {
   title: string
   group?: string
 }
 
-type Template = Record<(typeof PHASE_NAMES)[number], TemplateTask[]>
+export type Template = Record<PhaseName, TemplateTask[]>
 
 export const TEMPLATES: Record<AppType, Template> = {
   web_app: {

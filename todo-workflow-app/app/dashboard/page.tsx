@@ -32,6 +32,12 @@ export default async function DashboardPage({
             <h1 className="text-lg font-semibold text-slate-900">Dashboard</h1>
           </div>
           <div className="flex items-center gap-3 text-sm">
+            <Link
+              href="/templates"
+              className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Template
+            </Link>
             <span className="hidden text-slate-500 sm:inline">{user.name}</span>
             <form action={logoutAction}>
               <button className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100">
