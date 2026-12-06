@@ -1,0 +1,16 @@
+# Build & deps
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Local data & secrets
+.data/
+.env
+.env.local
+.env*.local
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vercel

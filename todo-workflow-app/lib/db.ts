@@ -1,0 +1,67 @@
+import Database from "better-sqlite3"
+import fs from "node:fs"
+import path from "node:path"
+
+const DATA_DIR = path.join(process.cwd(), ".data")
+const DB_PATH = path.join(DATA_DIR, "dev.db")
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  passwordHash TEXT NOT NULL,
+  createdAt TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  appType TEXT NOT NULL,
+  techStack TEXT NOT NULL DEFAULT '',
+  deadline TEXT,
+  phaseLock INTEGER NOT NULL DEFAULT 1,
+  createdAt TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS phases (
+  id TEXT PRIMARY KEY,
+  projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  "order" INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  notes TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS tasks (
+  id TEXT PRIMARY KEY,
+  phaseId TEXT NOT NULL REFERENCES phases(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  done INTEGER NOT NULL DEFAULT 0,
+  priority TEXT NOT NULL DEFAULT 'medium',
+  "order" INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  groupName TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(userId);
+CREATE INDEX IF NOT EXISTS idx_phases_project ON phases(projectId);
+CREATE INDEX IF NOT EXISTS idx_tasks_phase ON tasks(phaseId);
+`
+
+type Global = typeof globalThis & { __dfwDb?: Database.Database }
+
+export function getDb(): Database.Database {
+  const g = globalThis as Global
+  if (g.__dfwDb) return g.__dfwDb
+
+  fs.mkdirSync(DATA_DIR, { recursive: true })
+  const db = new Database(DB_PATH)
+  db.pragma("journal_mode = WAL")
+  db.pragma("foreign_keys = ON")
+  db.exec(SCHEMA)
+  g.__dfwDb = db
+  return db
+}

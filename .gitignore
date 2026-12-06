@@ -1,0 +1,17 @@
+# deps / build
+todo-workflow-app/node_modules/
+todo-workflow-app/.next/
+todo-workflow-app/out/
+*.tsbuildinfo
+
+# local data & secrets
+.data/
+todo-workflow-app/.data/
+.env
+.env.local
+.env*.local
+
+# os / editor
+.DS_Store
+Thumbs.db
+.vercel
