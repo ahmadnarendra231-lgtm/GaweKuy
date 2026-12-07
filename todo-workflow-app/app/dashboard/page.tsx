@@ -1,18 +1,12 @@
 import Link from "next/link"
-import { createProjectAction, logoutAction } from "../actions"
+import { createProjectAction, duplicateProjectAction, logoutAction } from "../actions"
 import { requireUser } from "@/lib/auth"
 import { listProjectSummaries } from "@/lib/data"
+import { deadlineInfo, formatDate } from "@/lib/dates"
 import { APP_TYPES } from "@/lib/types"
 
 export const metadata = { title: "Dashboard | To-Do Workflow" }
 export const dynamic = "force-dynamic"
-
-function formatDate(value: string | null): string | null {
-  if (!value) return null
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return null
-  return date.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })
-}
 
 export default async function DashboardPage({
   searchParams,
@@ -128,8 +122,10 @@ export default async function DashboardPage({
           <ul className="grid gap-4 sm:grid-cols-2">
             {projects.map((project) => {
               const deadline = formatDate(project.deadline)
+              const projectReminder = deadlineInfo(project.deadline)
+              const phaseReminder = deadlineInfo(project.activePhaseDeadline)
               return (
-                <li key={project.id}>
+                <li key={project.id} className="flex flex-col gap-2">
                   <Link
                     href={`/projects/${project.id}`}
                     className="block h-full rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:border-indigo-300 hover:shadow"
@@ -160,7 +156,40 @@ export default async function DashboardPage({
                       {project.techStack ? <span>· {project.techStack}</span> : null}
                       {deadline ? <span>· Deadline {deadline}</span> : null}
                     </div>
+
+                    {phaseReminder || projectReminder ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {phaseReminder && phaseReminder.state !== "later" ? (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              phaseReminder.state === "overdue"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {project.activePhase}: {phaseReminder.label}
+                          </span>
+                        ) : null}
+                        {projectReminder && projectReminder.state !== "later" ? (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              projectReminder.state === "overdue"
+                                ? "bg-red-100 text-red-700"
+                                : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            Project: {projectReminder.label}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </Link>
+                  <form action={duplicateProjectAction} className="self-start">
+                    <input type="hidden" name="projectId" value={project.id} />
+                    <button className="rounded-lg border border-slate-300 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100">
+                      Duplikat
+                    </button>
+                  </form>
                 </li>
               )
             })}

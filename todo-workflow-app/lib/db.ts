@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS phases (
   name TEXT NOT NULL,
   "order" INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending',
-  notes TEXT NOT NULL DEFAULT ''
+  notes TEXT NOT NULL DEFAULT '',
+  deadline TEXT,
+  prompt TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS tasks (
@@ -59,7 +61,32 @@ CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(userId);
 CREATE INDEX IF NOT EXISTS idx_phases_project ON phases(projectId);
 CREATE INDEX IF NOT EXISTS idx_tasks_phase ON tasks(phaseId);
 CREATE INDEX IF NOT EXISTS idx_templates_app_type ON templates(appType);
+
+CREATE TABLE IF NOT EXISTS activities (
+  id TEXT PRIMARY KEY,
+  projectId TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  userId TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  message TEXT NOT NULL,
+  createdAt TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_activities_project ON activities(projectId, createdAt DESC);
 `
+
+/** Columns added after the first release; SQLite needs an explicit ALTER TABLE. */
+const ADDED_COLUMNS: { table: string; column: string; definition: string }[] = [
+  { table: "phases", column: "deadline", definition: "TEXT" },
+  { table: "phases", column: "prompt", definition: "TEXT NOT NULL DEFAULT ''" },
+]
+
+function migrate(db: Database.Database): void {
+  for (const { table, column, definition } of ADDED_COLUMNS) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]
+    if (!columns.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+    }
+  }
+}
 
 type Global = typeof globalThis & { __dfwDb?: Database.Database }
 
@@ -72,6 +99,7 @@ export function getDb(): Database.Database {
   db.pragma("journal_mode = WAL")
   db.pragma("foreign_keys = ON")
   db.exec(SCHEMA)
+  migrate(db)
   g.__dfwDb = db
   return db
 }

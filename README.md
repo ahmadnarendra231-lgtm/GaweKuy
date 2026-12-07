@@ -30,6 +30,10 @@ Data lokal tersimpan di `.data/dev.db` (SQLite). Tidak perlu akun cloud, tidak p
 - Catatan per fase
 - Kunci fase berurutan, bisa dimatikan per project (default aktif)
 - Editor template per jenis aplikasi di `/templates`: tambah/edit/hapus/urutkan to-do default, reset ke default
+- Prompt coding agent per fase: tulis sendiri atau "Isi contoh otomatis", plus tombol copy
+- Deadline per fase + pengingat (badge "Telat N hari" / "N hari lagi" di dashboard dan fase)
+- Riwayat aktivitas per project (30 terakhir)
+- Duplikat project (6 fase + to-do disalin tanpa progres) dan "Simpan sebagai template" per jenis aplikasi
 - Hapus project
 
 ## Perintah

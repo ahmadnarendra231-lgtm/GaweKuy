@@ -26,6 +26,8 @@ export interface Phase {
   order: number
   status: PhaseStatus
   notes: string
+  deadline: string | null
+  prompt: string
 }
 
 export interface Task {
@@ -47,9 +49,17 @@ export interface PhaseDetail extends Phase {
 
 export interface ProjectSummary extends Project {
   activePhase: string
+  activePhaseDeadline: string | null
   progress: number
   doneTasks: number
   totalTasks: number
+}
+
+export interface Activity {
+  id: string
+  projectId: string
+  message: string
+  createdAt: string
 }
 
 export interface ProjectDetail {

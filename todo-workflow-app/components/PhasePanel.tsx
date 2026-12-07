@@ -1,11 +1,16 @@
 import {
   addTaskAction,
   deleteTaskAction,
+  generatePhasePromptAction,
   moveTaskAction,
   savePhaseNotesAction,
+  savePhasePromptAction,
+  setPhaseDeadlineAction,
   toggleTaskAction,
   updateTaskAction,
 } from "@/app/actions"
+import { CopyPromptButton } from "@/components/CopyPromptButton"
+import { deadlineInfo, formatDate } from "@/lib/dates"
 import type { PhaseDetail, Task } from "@/lib/types"
 
 const STATUS_STYLE: Record<PhaseDetail["status"], string> = {
@@ -30,6 +35,22 @@ const PRIORITY_LABEL: Record<Task["priority"], string> = {
   high: "Tinggi",
   medium: "Sedang",
   low: "Rendah",
+}
+
+function DeadlineBadge({ deadline }: { deadline: string }) {
+  const info = deadlineInfo(deadline)
+  if (!info) return null
+  const tone =
+    info.state === "overdue"
+      ? "bg-red-100 text-red-700"
+      : info.state === "today" || info.state === "soon"
+        ? "bg-amber-100 text-amber-800"
+        : "bg-slate-100 text-slate-600"
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${tone}`}>
+      {info.label} · {formatDate(deadline)}
+    </span>
+  )
 }
 
 function TaskItem({ projectId, task, locked }: { projectId: string; task: Task; locked: boolean }) {
@@ -152,6 +173,7 @@ export function PhasePanel({ projectId, phase }: { projectId: string; phase: Pha
           {phase.locked ? (
             <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-600">Terkunci</span>
           ) : null}
+          {phase.deadline ? <DeadlineBadge deadline={phase.deadline} /> : null}
         </div>
         <span className="text-xs font-medium text-slate-500">
           {phase.tasks.filter((t) => t.done).length}/{phase.tasks.length} · {phase.progress}%
@@ -219,6 +241,57 @@ export function PhasePanel({ projectId, phase }: { projectId: string; phase: Pha
             Simpan catatan
           </button>
         </form>
+      </details>
+
+      <details className="mt-2">
+        <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-indigo-600">
+          Deadline fase {phase.deadline ? `(${formatDate(phase.deadline)})` : ""}
+        </summary>
+        <form action={setPhaseDeadlineAction} className="mt-2 flex flex-wrap items-center gap-2">
+          <input type="hidden" name="projectId" value={projectId} />
+          <input type="hidden" name="phaseId" value={phase.id} />
+          <input
+            name="deadline"
+            type="date"
+            defaultValue={phase.deadline ?? ""}
+            className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
+          />
+          <button className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">Simpan</button>
+          <span className="text-[11px] text-slate-500">Kosongkan lalu simpan untuk menghapus deadline.</span>
+        </form>
+      </details>
+
+      <details className="mt-2">
+        <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-indigo-600">
+          Prompt coding agent {phase.prompt ? "(ada)" : ""}
+        </summary>
+        <div className="mt-2 flex flex-col gap-2">
+          <form action={savePhasePromptAction} className="flex flex-col gap-2">
+            <input type="hidden" name="projectId" value={projectId} />
+            <input type="hidden" name="phaseId" value={phase.id} />
+            <textarea
+              id={`prompt-${phase.id}`}
+              name="prompt"
+              defaultValue={phase.prompt}
+              rows={6}
+              placeholder="Prompt siap tempel untuk coding agent (Claude Code, Codex, ...)"
+              className="rounded-lg border border-slate-300 px-3 py-2 font-mono text-xs"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">
+                Simpan prompt
+              </button>
+              <CopyPromptButton targetId={`prompt-${phase.id}`} fallback={phase.prompt} />
+            </div>
+          </form>
+          <form action={generatePhasePromptAction}>
+            <input type="hidden" name="projectId" value={projectId} />
+            <input type="hidden" name="phaseId" value={phase.id} />
+            <button className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100">
+              Isi contoh otomatis
+            </button>
+          </form>
+        </div>
       </details>
     </section>
   )

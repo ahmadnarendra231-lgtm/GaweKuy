@@ -3,6 +3,7 @@ import { getDb } from "./db"
 import { PHASE_NAMES, TEMPLATES, templateFor, type PhaseName, type Template, type TemplateTask } from "./templates"
 import {
   APP_TYPES,
+  type Activity,
   type AppType,
   type PhaseDetail,
   type PhaseStatus,
@@ -32,6 +33,8 @@ interface PhaseRow {
   order: number
   status: PhaseStatus
   notes: string
+  deadline: string | null
+  prompt: string
 }
 
 interface TaskRow {
@@ -63,6 +66,8 @@ const toPhase = (r: PhaseRow) => ({
   order: r.order,
   status: r.status,
   notes: r.notes,
+  deadline: r.deadline,
+  prompt: r.prompt,
 })
 
 const toTask = (r: TaskRow): Task => ({
@@ -130,6 +135,25 @@ function ownerOfTask(taskId: string): { userId: string; projectId: string; phase
   return row ?? null
 }
 
+/** F14: append one line to the project's activity history. */
+export function logActivity(userId: string, projectId: string, message: string): void {
+  getDb()
+    .prepare(
+      `INSERT INTO activities (id, projectId, userId, message, createdAt) VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(crypto.randomUUID(), projectId, userId, message, new Date().toISOString())
+}
+
+export function listActivities(userId: string, projectId: string, limit = 40): Activity[] {
+  if (ownerOfProject(projectId) !== userId) return []
+  return getDb()
+    .prepare(
+      `SELECT id, projectId, message, createdAt FROM activities
+       WHERE projectId = ? ORDER BY createdAt DESC, rowid DESC LIMIT ?`
+    )
+    .all(projectId, limit) as Activity[]
+}
+
 export interface NewProjectInput {
   name: string
   description: string
@@ -179,6 +203,7 @@ export function createProject(userId: string, input: NewProjectInput): string {
     })
   })()
 
+  logActivity(userId, projectId, `Project "${input.name}" dibuat`)
   return projectId
 }
 
@@ -204,6 +229,7 @@ export function listProjectSummaries(userId: string): ProjectSummary[] {
     return {
       ...toProject(row),
       activePhase: active?.name ?? "-",
+      activePhaseDeadline: active?.deadline ?? null,
       progress: totalTasks === 0 ? 0 : Math.round((doneTasks / totalTasks) * 100),
       doneTasks,
       totalTasks,
@@ -254,8 +280,17 @@ export function toggleTask(userId: string, taskId: string): void {
   const db = getDb()
   const owner = ownerOfTask(taskId)
   if (!owner || owner.userId !== userId) throw new Error("Not found")
+  const row = db.prepare("SELECT title, done FROM tasks WHERE id = ?").get(taskId) as {
+    title: string
+    done: number
+  }
   db.prepare("UPDATE tasks SET done = CASE done WHEN 0 THEN 1 ELSE 0 END WHERE id = ?").run(taskId)
   recomputePhase(owner.phaseId)
+  logActivity(
+    userId,
+    owner.projectId,
+    `${row.done ? "Membuka centang" : "Mencentang"} to-do "${row.title}"`
+  )
 }
 
 export function addTask(userId: string, phaseId: string, title: string, priority: Priority = "medium"): void {
@@ -270,6 +305,7 @@ export function addTask(userId: string, phaseId: string, title: string, priority
      VALUES (?, ?, ?, 0, ?, ?, '', NULL)`
   ).run(crypto.randomUUID(), phaseId, title, priority, max.m + 1)
   recomputePhase(phaseId)
+  logActivity(userId, owner.projectId, `Menambah to-do "${title}"`)
 }
 
 export function updateTask(
@@ -297,14 +333,18 @@ export function updateTask(
   if (sets.length === 0) return
   values.push(taskId)
   db.prepare(`UPDATE tasks SET ${sets.join(", ")} WHERE id = ?`).run(...values)
+  const row = db.prepare("SELECT title FROM tasks WHERE id = ?").get(taskId) as { title: string } | undefined
+  logActivity(userId, owner.projectId, `Mengubah to-do "${row?.title ?? ""}"`)
 }
 
 export function deleteTask(userId: string, taskId: string): void {
   const db = getDb()
   const owner = ownerOfTask(taskId)
   if (!owner || owner.userId !== userId) throw new Error("Not found")
+  const row = db.prepare("SELECT title FROM tasks WHERE id = ?").get(taskId) as { title: string } | undefined
   db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId)
   recomputePhase(owner.phaseId)
+  logActivity(userId, owner.projectId, `Menghapus to-do "${row?.title ?? ""}"`)
 }
 
 export function moveTask(userId: string, taskId: string, direction: "up" | "down"): void {
@@ -327,6 +367,8 @@ export function moveTask(userId: string, taskId: string, direction: "up" | "down
     db.prepare('UPDATE tasks SET "order" = ? WHERE id = ?').run(neighbour.order, current.id)
     db.prepare('UPDATE tasks SET "order" = ? WHERE id = ?').run(current.order, neighbour.id)
   })()
+  const row = db.prepare("SELECT title FROM tasks WHERE id = ?").get(taskId) as { title: string } | undefined
+  logActivity(userId, owner.projectId, `Mengubah urutan to-do "${row?.title ?? ""}"`)
 }
 
 export function setPhaseNotes(userId: string, phaseId: string, notes: string): void {
@@ -334,12 +376,45 @@ export function setPhaseNotes(userId: string, phaseId: string, notes: string): v
   const owner = ownerOfPhase(phaseId)
   if (!owner || owner.userId !== userId) throw new Error("Not found")
   db.prepare("UPDATE phases SET notes = ? WHERE id = ?").run(notes, phaseId)
+  const row = db.prepare("SELECT name FROM phases WHERE id = ?").get(phaseId) as { name: string } | undefined
+  logActivity(userId, owner.projectId, `Menyimpan catatan fase ${row?.name ?? ""}`)
+}
+
+/** F13: deadline per phase; the reminder is computed from this date in the UI. */
+export function setPhaseDeadline(userId: string, phaseId: string, deadline: string | null): void {
+  const db = getDb()
+  const owner = ownerOfPhase(phaseId)
+  if (!owner || owner.userId !== userId) throw new Error("Not found")
+  db.prepare("UPDATE phases SET deadline = ? WHERE id = ?").run(deadline, phaseId)
+  const row = db.prepare("SELECT name FROM phases WHERE id = ?").get(phaseId) as { name: string } | undefined
+  logActivity(
+    userId,
+    owner.projectId,
+    deadline
+      ? `Menetapkan deadline fase ${row?.name ?? ""}: ${deadline}`
+      : `Menghapus deadline fase ${row?.name ?? ""}`
+  )
+}
+
+/** F12: free-text prompt for a coding agent, stored per phase. */
+export function setPhasePrompt(userId: string, phaseId: string, prompt: string): void {
+  const db = getDb()
+  const owner = ownerOfPhase(phaseId)
+  if (!owner || owner.userId !== userId) throw new Error("Not found")
+  db.prepare("UPDATE phases SET prompt = ? WHERE id = ?").run(prompt, phaseId)
+  const row = db.prepare("SELECT name FROM phases WHERE id = ?").get(phaseId) as { name: string } | undefined
+  logActivity(userId, owner.projectId, `Menyimpan prompt coding agent fase ${row?.name ?? ""}`)
 }
 
 export function setPhaseLock(userId: string, projectId: string, phaseLock: boolean): void {
   const db = getDb()
   if (ownerOfProject(projectId) !== userId) throw new Error("Not found")
   db.prepare("UPDATE projects SET phaseLock = ? WHERE id = ?").run(phaseLock ? 1 : 0, projectId)
+  logActivity(
+    userId,
+    projectId,
+    phaseLock ? "Mengaktifkan kunci fase berurutan" : "Mematikan kunci fase berurutan"
+  )
 }
 
 export function deleteProject(userId: string, projectId: string): void {
@@ -376,6 +451,95 @@ export function updateProject(
   if (sets.length === 0) return
   values.push(projectId)
   db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...values)
+  logActivity(userId, projectId, "Mengubah pengaturan project")
+}
+
+/** F15: copy a project's phases and to-dos as a fresh project with no completed work. */
+export function duplicateProject(userId: string, projectId: string): string | null {
+  const db = getDb()
+  const source = db.prepare("SELECT * FROM projects WHERE id = ? AND userId = ?").get(projectId, userId) as
+    | ProjectRow
+    | undefined
+  if (!source) return null
+
+  const newId = crypto.randomUUID()
+  const now = new Date().toISOString()
+  const phaseRows = db
+    .prepare('SELECT * FROM phases WHERE projectId = ? ORDER BY "order"')
+    .all(projectId) as PhaseRow[]
+  const taskStmt = db.prepare('SELECT * FROM tasks WHERE phaseId = ? ORDER BY "order", rowid')
+
+  db.transaction(() => {
+    db.prepare(
+      `INSERT INTO projects (id, userId, name, description, appType, techStack, deadline, phaseLock, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      newId,
+      userId,
+      `${source.name} (salinan)`,
+      source.description,
+      source.appType,
+      source.techStack,
+      source.deadline,
+      source.phaseLock,
+      now
+    )
+
+    const insertPhase = db.prepare(
+      `INSERT INTO phases (id, projectId, name, "order", status, notes, deadline, prompt)
+       VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`
+    )
+    const insertTask = db.prepare(
+      `INSERT INTO tasks (id, phaseId, title, done, priority, "order", notes, groupName)
+       VALUES (?, ?, ?, 0, ?, ?, ?, ?)`
+    )
+
+    for (const phase of phaseRows) {
+      const phaseId = crypto.randomUUID()
+      insertPhase.run(phaseId, newId, phase.name, phase.order, phase.notes, phase.deadline, phase.prompt)
+      const tasks = taskStmt.all(phase.id) as TaskRow[]
+      tasks.forEach((task) => {
+        insertTask.run(
+          crypto.randomUUID(),
+          phaseId,
+          task.title,
+          task.priority,
+          task.order,
+          task.notes,
+          task.groupName
+        )
+      })
+    }
+  })()
+
+  logActivity(userId, newId, `Project diduplikasi dari "${source.name}"`)
+  return newId
+}
+
+/** F15: store a project's current to-do lists as the template for its app type. */
+export function saveProjectAsTemplate(userId: string, projectId: string): boolean {
+  const db = getDb()
+  const project = db.prepare("SELECT * FROM projects WHERE id = ? AND userId = ?").get(projectId, userId) as
+    | ProjectRow
+    | undefined
+  if (!project) return false
+
+  const phaseRows = db
+    .prepare('SELECT * FROM phases WHERE projectId = ? ORDER BY "order"')
+    .all(projectId) as PhaseRow[]
+  const taskStmt = db.prepare('SELECT title, groupName FROM tasks WHERE phaseId = ? ORDER BY "order", rowid')
+
+  for (const phase of phaseRows) {
+    if (!(PHASE_NAMES as readonly string[]).includes(phase.name)) continue
+    const tasks = (taskStmt.all(phase.id) as { title: string; groupName: string | null }[]).map((t) => {
+      const title = t.title.trim()
+      return t.groupName ? { title, group: t.groupName } : { title }
+    })
+    savePhaseTemplateTasks(project.appType, phase.name as PhaseName, tasks.filter((t) => t.title.length > 0))
+  }
+
+  logActivity(userId, projectId, `Menyimpan project sebagai template ${project.appType}`)
+  return true
 }
 
 function parseTemplateTasks(raw: string, fallback: TemplateTask[]): TemplateTask[] {

@@ -16,17 +16,23 @@ import {
   deleteProject,
   deleteTask,
   deleteTemplateTask,
+  duplicateProject,
+  getProjectDetail,
   moveTask,
   moveTemplateTask,
   resetTemplateForAppType,
+  saveProjectAsTemplate,
+  setPhaseDeadline,
   setPhaseLock,
   setPhaseNotes,
+  setPhasePrompt,
   toggleTask,
   updateProject,
   updateTask,
   updateTemplateTask,
 } from "@/lib/data"
 import { PHASE_NAMES, type PhaseName } from "@/lib/templates"
+import { composePhasePrompt } from "@/lib/prompt"
 import { APP_TYPES, type AppType, type Priority } from "@/lib/types"
 
 function fail(path: string, message: string): never {
@@ -168,6 +174,60 @@ export async function savePhaseNotesAction(formData: FormData): Promise<void> {
   const projectId = String(formData.get("projectId") ?? "")
   setPhaseNotes(user.id, String(formData.get("phaseId") ?? ""), String(formData.get("notes") ?? ""))
   revalidatePath(`/projects/${projectId}`)
+}
+
+export async function setPhaseDeadlineAction(formData: FormData): Promise<void> {
+  const user = await requireUser()
+  const projectId = String(formData.get("projectId") ?? "")
+  const deadline = String(formData.get("deadline") ?? "").trim() || null
+  setPhaseDeadline(user.id, String(formData.get("phaseId") ?? ""), deadline)
+  revalidatePath(`/projects/${projectId}`)
+  revalidatePath("/dashboard")
+}
+
+export async function savePhasePromptAction(formData: FormData): Promise<void> {
+  const user = await requireUser()
+  const projectId = String(formData.get("projectId") ?? "")
+  setPhasePrompt(user.id, String(formData.get("phaseId") ?? ""), String(formData.get("prompt") ?? ""))
+  revalidatePath(`/projects/${projectId}`)
+}
+
+export async function generatePhasePromptAction(formData: FormData): Promise<void> {
+  const user = await requireUser()
+  const projectId = String(formData.get("projectId") ?? "")
+  const phaseId = String(formData.get("phaseId") ?? "")
+  const detail = getProjectDetail(user.id, projectId)
+  const phase = detail?.phases.find((p) => p.id === phaseId)
+  if (!detail || !phase) fail("/dashboard", "Project tidak ditemukan")
+
+  const prompt = composePhasePrompt({
+    projectName: detail.project.name,
+    projectDescription: detail.project.description,
+    appType: detail.project.appType,
+    techStack: detail.project.techStack,
+    phaseName: phase.name,
+    phaseNotes: phase.notes,
+    tasks: phase.tasks.map((t) => ({ title: t.title, done: t.done })),
+  })
+  setPhasePrompt(user.id, phaseId, prompt)
+  revalidatePath(`/projects/${projectId}`)
+}
+
+export async function duplicateProjectAction(formData: FormData): Promise<void> {
+  const user = await requireUser()
+  const projectId = String(formData.get("projectId") ?? "")
+  const copyId = duplicateProject(user.id, projectId)
+  revalidatePath("/dashboard")
+  redirect(copyId ? `/projects/${copyId}` : "/dashboard")
+}
+
+export async function saveAsTemplateAction(formData: FormData): Promise<void> {
+  const user = await requireUser()
+  const projectId = String(formData.get("projectId") ?? "")
+  const saved = saveProjectAsTemplate(user.id, projectId)
+  revalidatePath(`/projects/${projectId}`)
+  revalidatePath("/templates")
+  redirect(`/projects/${projectId}?notice=${saved ? "template" : "gagal"}`)
 }
 
 function parseAppType(raw: FormDataEntryValue | null): AppType {

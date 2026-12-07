@@ -21,6 +21,8 @@ create table if not exists public.phases (
   "order" integer not null,
   status text not null default 'pending' check (status in ('pending', 'in-progress', 'completed')),
   notes text not null default '',
+  deadline date,
+  prompt text not null default '',
   unique (project_id, "order")
 );
 
@@ -50,9 +52,20 @@ create index if not exists idx_projects_user on public.projects(user_id);
 create index if not exists idx_phases_project on public.phases(project_id);
 create index if not exists idx_tasks_phase on public.tasks(phase_id);
 
+create table if not exists public.activities (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  message text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_activities_project on public.activities(project_id, created_at desc);
+
 alter table public.projects enable row level security;
 alter table public.phases enable row level security;
 alter table public.tasks enable row level security;
+alter table public.activities enable row level security;
 alter table public.templates enable row level security;
 
 -- projects: owner only
@@ -99,6 +112,18 @@ create policy "tasks_delete_own" on public.tasks for delete using (
     select 1 from public.phases ph join public.projects p on p.id = ph.project_id
     where ph.id = tasks.phase_id and p.user_id = auth.uid()
   )
+);
+
+-- activities: reachable through an owned project
+create policy "activities_select_own" on public.activities for select using (
+  exists (select 1 from public.projects p where p.id = activities.project_id and p.user_id = auth.uid())
+);
+create policy "activities_insert_own" on public.activities for insert with check (
+  user_id = auth.uid()
+  and exists (select 1 from public.projects p where p.id = activities.project_id and p.user_id = auth.uid())
+);
+create policy "activities_delete_own" on public.activities for delete using (
+  exists (select 1 from public.projects p where p.id = activities.project_id and p.user_id = auth.uid())
 );
 
 -- templates: global rows (user_id null) are readable by everyone, own rows are private

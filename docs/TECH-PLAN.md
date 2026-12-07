@@ -10,7 +10,9 @@
 | Auth lokal | scrypt (node:crypto) + cookie `dfw_session` bertanda tangan HMAC, httpOnly | tanpa dependency auth eksternal |
 | Auth produksi | Supabase Auth (rencana) | sesuai PRD §11 |
 | Produksi | Supabase Postgres + RLS (`supabase/migrations/0001_init.sql`), hosting Vercel | sesuai PRD §11, RLS menjamin data per-user |
-| Template | data di `lib/templates.ts`, fase selalu 6 dan urutannya sama | PRD §6, memudahkan editor template (P1) |
+| Template | tabel `templates` di database, seed dari `lib/templates.ts`, diedit lewat `/templates` | PRD §6, editor template P1 (F11) |
+| Deadline + prompt fase | kolom `deadline` dan `prompt` di tabel `phases`; pengingat dihitung di UI (`lib/dates.ts`) | F12/F13 tanpa job background, cukup dihitung saat render |
+| Riwayat aktivitas | tabel `activities` per project, dicatat dari `lib/data.ts` pada setiap mutasi | F14 |
 | Kepemilikan data | dicek di `lib/data.ts` (join phase→project→user) sebelum setiap mutasi | pertahanan selain RLS |
 
 ## Status milestone
@@ -21,14 +23,13 @@
 - M4 pipeline + checklist F1–F6: **selesai**.
 - M5 catatan fase, kunci fase, prioritas: **selesai**. Editor template (F11): **selesai** (`/templates`, tabel `templates`).
 - QA P0: **lulus** — tidak ada bug produk pada skenario F1–F7 (auth, 6 fase, kunci fase, checklist, progres, catatan, hapus project, tampilan 375px).
+- P2 (F12–F15): **selesai** — prompt coding agent per fase, deadline fase + pengingat, riwayat aktivitas, duplikat project & simpan sebagai template.
 - M6 deploy: migrasi + RLS ada; **driver Supabase belum di-wire**, belum deploy.
 
 ## Berikutnya (urutan)
 
 1. Driver Supabase: implementasi `lib/data.ts` versi Postgres/Supabase + Supabase Auth, dipilih otomatis lewat env.
-2. Editor template per jenis aplikasi (F11) + simpan template di tabel `templates`.
-3. Deadline per fase + reminder (F13), riwayat aktivitas (F14), duplikat project (F15).
-4. Deploy ke Vercel + smoke test.
+2. Deploy ke Vercel + smoke test.
 
 ## Standar kode
 
