@@ -14,7 +14,7 @@ export default async function DashboardPage({
   searchParams: Promise<{ error?: string }>
 }) {
   const user = await requireUser()
-  const projects = listProjectSummaries(user.id)
+  const projects = await listProjectSummaries(user.id)
   const { error } = await searchParams
 
   return (

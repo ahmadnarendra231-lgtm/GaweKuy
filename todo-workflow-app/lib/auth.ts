@@ -4,6 +4,7 @@ import path from "node:path"
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { getDb } from "./db"
+import { createSupabaseServerClient, isSupabaseEnabled } from "./supabase"
 import type { User } from "./types"
 
 const COOKIE = "dfw_session"
@@ -19,13 +20,13 @@ function secret(): string {
   return key
 }
 
-export function hashPassword(password: string): string {
+function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16)
   const hash = crypto.scryptSync(password, salt, 64)
   return `${salt.toString("hex")}:${hash.toString("hex")}`
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+function verifyPassword(password: string, stored: string): boolean {
   const [saltHex, hashHex] = stored.split(":")
   if (!saltHex || !hashHex) return false
   const hash = crypto.scryptSync(password, Buffer.from(saltHex, "hex"), 64)
@@ -62,7 +63,34 @@ interface UserRow {
   passwordHash: string
 }
 
-export function registerUser(name: string, email: string, password: string): User {
+export async function registerUser(name: string, email: string, password: string): Promise<User> {
+  if (isSupabaseEnabled()) {
+    const supabase = await createSupabaseServerClient()
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { name } },
+    })
+    if (error) {
+      const msg = error.message.toLowerCase()
+      if (msg.includes("already") || error.code === "user_already_exists") {
+        throw new Error("Email sudah terdaftar")
+      }
+      throw new Error(error.message)
+    }
+    if (!data.user) {
+      throw new Error("Gagal membuat akun")
+    }
+    if (!data.session) {
+      throw new Error("EMAIL_CONFIRMATION_REQUIRED")
+    }
+    return {
+      id: data.user.id,
+      name: String(data.user.user_metadata?.name ?? name),
+      email: data.user.email ?? email,
+    }
+  }
+
   const db = getDb()
   const id = crypto.randomUUID()
   const exists = db.prepare("SELECT id FROM users WHERE email = ?").get(email)
@@ -73,7 +101,18 @@ export function registerUser(name: string, email: string, password: string): Use
   return { id, name, email }
 }
 
-export function authenticateUser(email: string, password: string): User | null {
+export async function authenticateUser(email: string, password: string): Promise<User | null> {
+  if (isSupabaseEnabled()) {
+    const supabase = await createSupabaseServerClient()
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error || !data.user) return null
+    return {
+      id: data.user.id,
+      name: String(data.user.user_metadata?.name ?? data.user.email ?? ""),
+      email: data.user.email ?? email,
+    }
+  }
+
   const row = getDb()
     .prepare("SELECT id, name, email, passwordHash FROM users WHERE email = ?")
     .get(email) as UserRow | undefined
@@ -82,6 +121,8 @@ export function authenticateUser(email: string, password: string): User | null {
 }
 
 export async function startSession(userId: string): Promise<void> {
+  if (isSupabaseEnabled()) return
+
   const store = await cookies()
   store.set(COOKIE, encodeSession(userId), {
     httpOnly: true,
@@ -93,11 +134,30 @@ export async function startSession(userId: string): Promise<void> {
 }
 
 export async function endSession(): Promise<void> {
+  if (isSupabaseEnabled()) {
+    const supabase = await createSupabaseServerClient()
+    await supabase.auth.signOut()
+    return
+  }
+
   const store = await cookies()
   store.delete(COOKIE)
 }
 
 export async function getCurrentUser(): Promise<User | null> {
+  if (isSupabaseEnabled()) {
+    const supabase = await createSupabaseServerClient()
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return null
+    return {
+      id: user.id,
+      name: String(user.user_metadata?.name ?? user.email ?? ""),
+      email: user.email ?? "",
+    }
+  }
+
   const store = await cookies()
   const userId = decodeSession(store.get(COOKIE)?.value)
   if (!userId) return null

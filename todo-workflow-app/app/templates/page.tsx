@@ -27,7 +27,7 @@ export default async function TemplatesPage({
   const user = await requireUser()
   const { appType: rawAppType } = await searchParams
   const appType = resolveAppType(rawAppType)
-  const template = getTemplateForAppType(appType)
+  const template = await getTemplateForAppType(user.id, appType)
   const activeLabel = APP_TYPES.find((t) => t.value === appType)?.label ?? "Web App"
 
   return (

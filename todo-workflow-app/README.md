@@ -48,11 +48,15 @@ app/
   projects/[id]/page.tsx  pipeline 6 fase satu project
 components/PhasePanel.tsx  kartu fase + checklist
 lib/
-  db.ts                 koneksi SQLite + skema
-  auth.ts               hash password, cookie sesi, requireUser
-  data.ts              query & mutasi project/fase/task (cek kepemilikan)
+  db.ts                 koneksi SQLite lazy-loaded + skema
+  supabase.ts           deteksi env + server client @supabase/ssr
+  auth.ts               dual-driver auth (SQLite scrypt / Supabase Auth), requireUser
+  data.ts               dispatcher async ke driver aktif (SQLite / Supabase)
+  drivers/sqlite.ts     implementasi SQLite
+  drivers/supabase.ts   implementasi Supabase Postgres (RLS)
   templates.ts          template default per jenis aplikasi
   types.ts              tipe domain
+proxy.ts                refresh sesi Supabase di Next.js 16
 supabase/migrations/0001_init.sql  skema Postgres + RLS untuk deploy
 docs/                   PRD, brief, isi template
 ```
@@ -60,8 +64,7 @@ docs/                   PRD, brief, isi template
 ## Deploy (Supabase + Vercel)
 
 1. Buat project Supabase, jalankan `supabase/migrations/0001_init.sql`.
-2. Isi `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SESSION_SECRET`.
+2. Isi `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_ANON_KEY` di environment Vercel (`SUPABASE_SERVICE_ROLE_KEY` tidak dipakai di runtime).
 3. Deploy ke Vercel.
 
-Status: migrasi + RLS sudah ada, tetapi **driver Supabase belum di-wire** — saat ini aplikasi berjalan di
-mode lokal (SQLite). Ini milestone berikutnya; lihat `docs/TECH-PLAN.md`.
+Status: **driver Supabase + Supabase Auth sudah terpasang** (dual-driver). Tanpa env Supabase, aplikasi berjalan di mode lokal (SQLite); saat env Supabase diisi, aplikasi otomatis memakai Supabase Auth + Postgres.

@@ -36,14 +36,14 @@ export default async function ProjectPage({
   const user = await requireUser()
   const { id } = await params
   const { notice } = await searchParams
-  const detail = getProjectDetail(user.id, id)
+  const detail = await getProjectDetail(user.id, id)
   if (!detail) notFound()
 
   const { project, phases, progress, doneTasks, totalTasks } = detail
   const deadline = formatDate(project.deadline)
   const deadlineWarning = deadlineInfo(project.deadline)
   const appTypeLabel = APP_TYPES.find((t) => t.value === project.appType)?.label ?? project.appType
-  const activities = listActivities(user.id, project.id, 30)
+  const activities = await listActivities(user.id, project.id, 30)
 
   return (
     <main className="min-h-screen bg-slate-50">
